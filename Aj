@@ -1,0 +1,197 @@
+-- // Brainrot AutoJoiner - FINAL \\ --
+-- // Server: brainrot-ws-server.onrender.com \\ --
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local player = Players.LocalPlayer
+
+-- === KONFIGURATION === --
+local SERVER_URL = "https://brainrot-ws-server.onrender.com"
+local SECRET_KEY = 42
+local CHECK_INTERVAL = 5  -- Sekunden zwischen Joins
+-- ===================== --
+
+local autoJoinEnabled = true
+local lastJobId = nil
+
+-- === DEOBFUSCATION === --
+local function deobfuscate(obf)
+    if not obf or obf == "" or obf == "WAITING" then
+        return nil
+    end
+    
+    local success, result = pcall(function()
+        local b64 = HttpService:Base64Decode(obf)
+        local decoded = ""
+        for i = 1, #b64 do
+            local byte = string.byte(b64, i)
+            decoded = decoded .. string.char(byte ~ SECRET_KEY)
+        end
+        return decoded
+    end)
+    
+    return success and result or nil
+end
+
+-- === HTTP REQUEST (Delta-kompatibel) === --
+local function httpGet(url)
+    local func = syn and syn.request or http and http.request or request
+    if not func then
+        print("❌ Keine HTTP-Funktion!")
+        return nil
+    end
+    
+    local success, response = pcall(function()
+        return func({
+            Url = url,
+            Method = "GET",
+            Headers = {["Content-Type"] = "text/plain"}
+        })
+    end)
+    
+    if success and response and response.StatusCode == 200 and response.Body then
+        return response.Body
+    end
+    return nil
+end
+
+-- === JOB-ID ABRUFEN === --
+local function fetchJobId()
+    local body = httpGet(SERVER_URL .. "/jobid")
+    
+    if body and body ~= "WAITING" then
+        local jobId = deobfuscate(body)
+        return jobId
+    end
+    
+    return nil
+end
+
+-- === AUTOJOIN LOGIK === --
+local function checkAndJoin()
+    if not autoJoinEnabled then return end
+    
+    local jobId = fetchJobId()
+    
+    if jobId then
+        print("🎯 Server gefunden: " .. jobId:sub(1, 12) .. "...")
+        
+        if jobId ~= game.JobId and jobId ~= lastJobId then
+            lastJobId = jobId
+            print("🚀 Joine Server...")
+            pcall(function()
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, player)
+            end)
+        else
+            print("📍 Bereits auf diesem Server oder schon gejoined")
+        end
+    else
+        print("⏳ Warte auf passenden Server (3-4 Spieler)...")
+    end
+end
+
+-- === MINI UI === --
+local function createUI()
+    local parent = pcall(function() return game:GetService("CoreGui") end)
+    if not parent then
+        parent = player:WaitForChild("PlayerGui")
+    else
+        parent = game:GetService("CoreGui")
+    end
+    
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "BrainrotJoiner"
+    ScreenGui.Parent = parent
+    
+    local Frame = Instance.new("Frame")
+    Frame.Parent = ScreenGui
+    Frame.BackgroundColor3 = Color3.fromRGB(25, 20, 35)
+    Frame.BackgroundTransparency = 0.2
+    Frame.BorderSizePixel = 0
+    Frame.Position = UDim2.new(0.5, -120, 0.5, -40)
+    Frame.Size = UDim2.new(0, 240, 0, 80)
+    Frame.Active = true
+    Frame.Draggable = true
+    
+    local Corner = Instance.new("UICorner")
+    Corner.CornerRadius = UDim.new(0, 10)
+    Corner.Parent = Frame
+    
+    local Stroke = Instance.new("UIStroke")
+    Stroke.Color = Color3.fromRGB(180, 100, 255)
+    Stroke.Thickness = 2
+    Stroke.Transparency = 0.3
+    Stroke.Parent = Frame
+    
+    local Title = Instance.new("TextLabel")
+    Title.Parent = Frame
+    Title.BackgroundTransparency = 1
+    Title.Size = UDim2.new(1, 0, 0, 25)
+    Title.Font = Enum.Font.GothamBold
+    Title.Text = "🔌 Brainrot AutoJoiner"
+    Title.TextColor3 = Color3.fromRGB(220, 180, 255)
+    Title.TextSize = 13
+    
+    local Status = Instance.new("TextLabel")
+    Status.Parent = Frame
+    Status.BackgroundTransparency = 1
+    Status.Size = UDim2.new(1, 0, 0, 20)
+    Status.Position = UDim2.new(0, 0, 0, 30)
+    Status.Font = Enum.Font.Gotham
+    Status.Text = "Status: Suche Server..."
+    Status.TextColor3 = Color3.fromRGB(200, 200, 200)
+    Status.TextSize = 11
+    
+    local Toggle = Instance.new("TextButton")
+    Toggle.Parent = Frame
+    Toggle.BackgroundColor3 = Color3.fromRGB(140, 80, 255)
+    Toggle.Size = UDim2.new(0, 60, 0, 22)
+    Toggle.Position = UDim2.new(1, -70, 0, 50)
+    Toggle.Text = "ON"
+    Toggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Toggle.TextSize = 11
+    Toggle.Font = Enum.Font.GothamBold
+    Toggle.AutoButtonColor = false
+    
+    local ToggleCorner = Instance.new("UICorner")
+    ToggleCorner.CornerRadius = UDim.new(1, 0)
+    ToggleCorner.Parent = Toggle
+    
+    Toggle.MouseButton1Click:Connect(function()
+        autoJoinEnabled = not autoJoinEnabled
+        Toggle.BackgroundColor3 = autoJoinEnabled and Color3.fromRGB(140, 80, 255) or Color3.fromRGB(80, 50, 100)
+        Toggle.Text = autoJoinEnabled and "ON" or "OFF"
+        Status.Text = autoJoinEnabled and "Status: Aktiv" or "Status: Pausiert"
+    end)
+    
+    -- Regelmäßig Status updaten
+    spawn(function()
+        while true do
+            if autoJoinEnabled then
+                Status.Text = "Status: Suche (3-4 Spieler)..."
+            end
+            wait(2)
+        end
+    end)
+end
+
+-- === START === --
+createUI()
+print("✅ Brainrot AutoJoiner gestartet!")
+print("🌐 Server: " .. SERVER_URL)
+print("🎯 Filter: 3-4 Spieler")
+
+-- Erster Join
+wait(2)
+checkAndJoin()
+
+-- Regelmäßig joinen
+spawn(function()
+    while true do
+        wait(CHECK_INTERVAL)
+        if autoJoinEnabled then
+            checkAndJoin()
+        end
+    end
+end)
